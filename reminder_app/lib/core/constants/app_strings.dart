@@ -12,7 +12,7 @@ class AppStrings {
   static const String loginTitle = 'Masuk ke Akun';
   static const String loginSubtitle =
       'Kelola jadwal kuliah dan tugas praktikummu kembali bersama TaskZilla.';
-  static const String loginEmailHint = 'contoh@student.ac.id';
+  static const String loginEmailHint = 'contoh mahasiswa@gmail.com';
   static const String loginPasswordHint = 'Masukkan kata sandi';
   static const String loginForgotPassword = 'Lupa Kata Sandi?';
   static const String loginRememberMe = 'Ingat saya';
@@ -28,7 +28,7 @@ class AppStrings {
   static const String registerFullNameHint = 'Masukkan nama lengkap';
   static const String registerEmailLabel = 'Email Mahasiswa / NIM';
   static const String registerEmailHelper = 'Email kampus/NIM';
-  static const String registerEmailHint = 'contoh@student.ac.id';
+  static const String registerEmailHint = 'contoh mahasiswa@gmail.com';
   static const String registerPasswordLabel = 'Kata Sandi';
   static const String registerPasswordHint = 'Input kata sandi baru';
   static const String registerPasswordRule1 = 'Minimal 8 karakter';

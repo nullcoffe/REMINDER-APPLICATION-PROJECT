@@ -1,4 +1,3 @@
-
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -15,9 +14,7 @@ class NotificationScreen extends StatelessWidget {
   // MENGAMBIL WAKTU NOTIFIKASI
   // =====================================================
 
-  DateTime _getNotificationDate(
-    Map<String, dynamic> data,
-  ) {
+  DateTime _getNotificationDate(Map<String, dynamic> data) {
     final createdAt = data['createdAt'];
 
     if (createdAt is Timestamp) {
@@ -67,9 +64,7 @@ class NotificationScreen extends StatelessWidget {
     if (taskId.trim().isEmpty) {
       messenger.showSnackBar(
         const SnackBar(
-          content: Text(
-            'ID tugas tidak ditemukan pada notifikasi.',
-          ),
+          content: Text('ID tugas tidak ditemukan pada notifikasi.'),
         ),
       );
       return;
@@ -92,10 +87,7 @@ class NotificationScreen extends StatelessWidget {
       if (!context.mounted) return;
 
       // Navigasi menuju detail tugas.
-      navigator.pushNamed(
-        AppRoutes.taskDetail,
-        arguments: task,
-      );
+      navigator.pushNamed(AppRoutes.taskDetail, arguments: task);
     } catch (error, stackTrace) {
       debugPrint('Gagal membuka detail tugas: $error');
       debugPrint('$stackTrace');
@@ -104,11 +96,8 @@ class NotificationScreen extends StatelessWidget {
 
       messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            'Tidak dapat membuka tugas: $error',
-          ),
-          backgroundColor:
-              Theme.of(context).colorScheme.error,
+          content: Text('Tidak dapat membuka tugas: $error'),
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
     }
@@ -180,11 +169,8 @@ class NotificationScreen extends StatelessWidget {
 
       messenger.showSnackBar(
         SnackBar(
-          content: Text(
-            'Gagal menghapus notifikasi: $error',
-          ),
-          backgroundColor:
-              Theme.of(context).colorScheme.error,
+          content: Text('Gagal menghapus notifikasi: $error'),
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
       );
     }
@@ -203,8 +189,7 @@ class NotificationScreen extends StatelessWidget {
     final notificationService = NotificationService();
     final taskService = TaskService();
 
-    final localNotificationService =
-        LocalNotificationService();
+    final localNotificationService = LocalNotificationService();
 
     // ===================================================
     // VALIDASI LOGIN
@@ -212,13 +197,9 @@ class NotificationScreen extends StatelessWidget {
 
     if (user == null) {
       return Scaffold(
-        appBar: AppBar(
-          title: const Text('Notifikasi'),
-        ),
+        appBar: AppBar(title: const Text('Notifikasi')),
         body: const Center(
-          child: Text(
-            'Silakan login untuk melihat notifikasi.',
-          ),
+          child: Text('Silakan login untuk melihat notifikasi.'),
         ),
       );
     }
@@ -237,14 +218,11 @@ class NotificationScreen extends StatelessWidget {
 
           IconButton(
             tooltip: 'Aktifkan Notifikasi',
-            icon: const Icon(
-              Icons.notifications_active_outlined,
-            ),
+            icon: const Icon(Icons.notifications_active_outlined),
             onPressed: () async {
               try {
-                final granted =
-                    await localNotificationService
-                        .requestPermission();
+                final granted = await localNotificationService
+                    .requestPermission();
 
                 if (!context.mounted) return;
 
@@ -260,11 +238,8 @@ class NotificationScreen extends StatelessWidget {
                   return;
                 }
 
-                final createdCount =
-                    await notificationService
-                        .checkAndCreateDueReminders(
-                  userId: user.uid,
-                );
+                final createdCount = await notificationService
+                    .checkAndCreateDueReminders(userId: user.uid);
 
                 if (!context.mounted) return;
 
@@ -277,18 +252,14 @@ class NotificationScreen extends StatelessWidget {
                   ),
                 );
               } catch (error, stackTrace) {
-                debugPrint(
-                  'Gagal mengaktifkan notifikasi: $error',
-                );
+                debugPrint('Gagal mengaktifkan notifikasi: $error');
                 debugPrint('$stackTrace');
 
                 if (!context.mounted) return;
 
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(
-                      'Gagal mengaktifkan notifikasi: $error',
-                    ),
+                    content: Text('Gagal mengaktifkan notifikasi: $error'),
                     backgroundColor: colorScheme.error,
                   ),
                 );
@@ -299,11 +270,8 @@ class NotificationScreen extends StatelessWidget {
           // -----------------------------------------------
           // JUMLAH NOTIFIKASI BELUM DIBACA
           // -----------------------------------------------
-
           StreamBuilder<int>(
-            stream: notificationService.getUnreadCount(
-              user.uid,
-            ),
+            stream: notificationService.getUnreadCount(user.uid),
             builder: (context, snapshot) {
               final unreadCount = snapshot.data ?? 0;
 
@@ -313,7 +281,7 @@ class NotificationScreen extends StatelessWidget {
                   child: Text(
                     'Belum dibaca: $unreadCount',
                     style: TextStyle(
-                      color: colorScheme.primary,
+                      color: Colors.white,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -327,17 +295,11 @@ class NotificationScreen extends StatelessWidget {
       // =================================================
       // DAFTAR NOTIFIKASI
       // =================================================
-
-      body: StreamBuilder<
-          QuerySnapshot<Map<String, dynamic>>>(
-        stream: notificationService.getNotifications(
-          user.uid,
-        ),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: notificationService.getNotifications(user.uid),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            debugPrint(
-              'Gagal mengambil notifikasi: ${snapshot.error}',
-            );
+            debugPrint('Gagal mengambil notifikasi: ${snapshot.error}');
 
             return Center(
               child: Padding(
@@ -363,9 +325,7 @@ class NotificationScreen extends StatelessWidget {
                       'Periksa koneksi internet dan '
                       'Firestore Security Rules.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                      style: TextStyle(color: colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -373,11 +333,8 @@ class NotificationScreen extends StatelessWidget {
             );
           }
 
-          if (snapshot.connectionState ==
-              ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
           }
 
           // -----------------------------------------------
@@ -386,20 +343,17 @@ class NotificationScreen extends StatelessWidget {
 
           final notifications =
               snapshot.data?.docs.where((document) {
-                    final data = document.data();
+                final data = document.data();
 
-                    return data['isObsolete'] != true &&
-                        data['isDeleted'] != true;
-                  }).toList() ??
-                  [];
+                return data['isObsolete'] != true && data['isDeleted'] != true;
+              }).toList() ??
+              [];
 
           // Notifikasi terbaru ditampilkan paling atas.
           notifications.sort((a, b) {
-            final dateA =
-                _getNotificationDate(a.data());
+            final dateA = _getNotificationDate(a.data());
 
-            final dateB =
-                _getNotificationDate(b.data());
+            final dateB = _getNotificationDate(b.data());
 
             return dateB.compareTo(dateA);
           });
@@ -434,24 +388,18 @@ class NotificationScreen extends StatelessWidget {
                       'Pengingat tugas dan deadline kamu '
                       'akan muncul di sini.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
+                      style: TextStyle(color: colorScheme.onSurfaceVariant),
                     ),
                     const SizedBox(height: 20),
                     OutlinedButton.icon(
                       onPressed: () async {
                         try {
-                          final createdCount =
-                              await notificationService
-                                  .checkAndCreateDueReminders(
-                            userId: user.uid,
-                          );
+                          final createdCount = await notificationService
+                              .checkAndCreateDueReminders(userId: user.uid);
 
                           if (!context.mounted) return;
 
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(
+                          ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
                                 'Pemeriksaan selesai. '
@@ -462,12 +410,9 @@ class NotificationScreen extends StatelessWidget {
                         } catch (error) {
                           if (!context.mounted) return;
 
-                          ScaffoldMessenger.of(context)
-                              .showSnackBar(
+                          ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
-                              content: Text(
-                                'Gagal memeriksa deadline: $error',
-                              ),
+                              content: Text('Gagal memeriksa deadline: $error'),
                             ),
                           );
                         }
@@ -492,9 +437,7 @@ class NotificationScreen extends StatelessWidget {
               final document = notifications[index];
               final data = document.data();
 
-              final title =
-                  data['title']?.toString() ??
-                  'Pengingat Tugas';
+              final title = data['title']?.toString() ?? 'Pengingat Tugas';
 
               final message =
                   data['message']?.toString() ??
@@ -502,19 +445,15 @@ class NotificationScreen extends StatelessWidget {
 
               final isRead = data['isRead'] == true;
 
-              final notificationDate =
-                  _getNotificationDate(data);
+              final notificationDate = _getNotificationDate(data);
 
-              final dateText =
-                  notificationDate.year == 1970
-                      ? ''
-                      : _formatDate(notificationDate);
+              final dateText = notificationDate.year == 1970
+                  ? ''
+                  : _formatDate(notificationDate);
 
-              final taskTitle =
-                  data['taskTitle']?.toString();
+              final taskTitle = data['taskTitle']?.toString();
 
-              final reminderType =
-                  data['reminderType']?.toString();
+              final reminderType = data['reminderType']?.toString();
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
@@ -544,9 +483,7 @@ class NotificationScreen extends StatelessWidget {
                   title: Text(
                     title,
                     style: TextStyle(
-                      fontWeight: isRead
-                          ? FontWeight.normal
-                          : FontWeight.bold,
+                      fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
                       color: colorScheme.onSurface,
                     ),
                   ),
@@ -554,18 +491,14 @@ class NotificationScreen extends StatelessWidget {
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Column(
-                      crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
                           message,
-                          style: TextStyle(
-                            color: colorScheme.onSurface,
-                          ),
+                          style: TextStyle(color: colorScheme.onSurface),
                         ),
 
-                        if (taskTitle != null &&
-                            taskTitle.isNotEmpty) ...[
+                        if (taskTitle != null && taskTitle.isNotEmpty) ...[
                           const SizedBox(height: 4),
                           Text(
                             'Tugas: $taskTitle',
@@ -606,14 +539,11 @@ class NotificationScreen extends StatelessWidget {
                   // ---------------------------------------
                   // STATUS DAN HAPUS
                   // ---------------------------------------
-
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        isRead
-                            ? Icons.check_circle
-                            : Icons.circle,
+                        isRead ? Icons.check_circle : Icons.circle,
                         size: isRead ? 20 : 12,
                         color: isRead
                             ? colorScheme.onSurfaceVariant
@@ -632,8 +562,7 @@ class NotificationScreen extends StatelessWidget {
                             context: context,
                             userId: user.uid,
                             notificationId: document.id,
-                            notificationService:
-                                notificationService,
+                            notificationService: notificationService,
                           );
                         },
                       ),
@@ -643,17 +572,14 @@ class NotificationScreen extends StatelessWidget {
                   // ---------------------------------------
                   // KLIK NOTIFIKASI MENUJU DETAIL TUGAS
                   // ---------------------------------------
-
                   onTap: () {
                     _openTaskFromNotification(
                       context: context,
                       userId: user.uid,
                       notificationId: document.id,
-                      taskId:
-                          data['taskId']?.toString() ?? '',
+                      taskId: data['taskId']?.toString() ?? '',
                       isRead: isRead,
-                      notificationService:
-                          notificationService,
+                      notificationService: notificationService,
                       taskService: taskService,
                     );
                   },
