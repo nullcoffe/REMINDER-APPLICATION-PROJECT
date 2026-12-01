@@ -3,11 +3,196 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../app/routes/app_routes.dart';
 import '../../services/notification_service.dart';
 import '../../services/local_notification.dart';
+import '../../services/task_service.dart';
 
 class NotificationScreen extends StatelessWidget {
   const NotificationScreen({super.key});
+
+  // =====================================================
+  // MENGAMBIL WAKTU NOTIFIKASI
+  // =====================================================
+
+  DateTime _getNotificationDate(
+    Map<String, dynamic> data,
+  ) {
+    final createdAt = data['createdAt'];
+
+    if (createdAt is Timestamp) {
+      return createdAt.toDate().toLocal();
+    }
+
+    final scheduledAt = data['scheduledAt'];
+
+    if (scheduledAt is Timestamp) {
+      return scheduledAt.toDate().toLocal();
+    }
+
+    return DateTime.fromMillisecondsSinceEpoch(0);
+  }
+
+  // =====================================================
+  // FORMAT TANGGAL
+  // =====================================================
+
+  String _formatDate(DateTime date) {
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final year = date.year;
+
+    final hour = date.hour.toString().padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+
+    return '$day/$month/$year $hour:$minute';
+  }
+
+  // =====================================================
+  // BUKA DETAIL TUGAS DARI NOTIFIKASI
+  // =====================================================
+
+  Future<void> _openTaskFromNotification({
+    required BuildContext context,
+    required String userId,
+    required String notificationId,
+    required String taskId,
+    required bool isRead,
+    required NotificationService notificationService,
+    required TaskService taskService,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+
+    if (taskId.trim().isEmpty) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'ID tugas tidak ditemukan pada notifikasi.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    try {
+      // Ambil tugas berdasarkan taskId.
+      final task = await taskService.getTaskById(taskId);
+
+      if (!context.mounted) return;
+
+      // Tandai notifikasi sudah dibaca.
+      if (!isRead) {
+        await notificationService.markAsRead(
+          userId: userId,
+          notificationId: notificationId,
+        );
+      }
+
+      if (!context.mounted) return;
+
+      // Navigasi menuju detail tugas.
+      navigator.pushNamed(
+        AppRoutes.taskDetail,
+        arguments: task,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Gagal membuka detail tugas: $error');
+      debugPrint('$stackTrace');
+
+      if (!context.mounted) return;
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Tidak dapat membuka tugas: $error',
+          ),
+          backgroundColor:
+              Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
+  }
+
+  // =====================================================
+  // KONFIRMASI HAPUS NOTIFIKASI
+  // =====================================================
+
+  Future<void> _confirmAndDeleteNotification({
+    required BuildContext context,
+    required String userId,
+    required String notificationId,
+    required NotificationService notificationService,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Hapus Notifikasi?'),
+          content: const Text(
+            'Notifikasi ini akan dihapus dari daftar. '
+            'Tugas yang terkait tidak akan ikut terhapus.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Hapus'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !context.mounted) {
+      return;
+    }
+
+    try {
+      await notificationService.deleteNotification(
+        userId: userId,
+        notificationId: notificationId,
+      );
+
+      if (!context.mounted) return;
+
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Notifikasi berhasil dihapus.'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('Gagal menghapus notifikasi: $error');
+      debugPrint('$stackTrace');
+
+      if (!context.mounted) return;
+
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Gagal menghapus notifikasi: $error',
+          ),
+          backgroundColor:
+              Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
+  }
+
+  // =====================================================
+  // BUILD
+  // =====================================================
 
   @override
   Widget build(BuildContext context) {
@@ -16,9 +201,14 @@ class NotificationScreen extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
 
     final notificationService = NotificationService();
+    final taskService = TaskService();
 
     final localNotificationService =
         LocalNotificationService();
+
+    // ===================================================
+    // VALIDASI LOGIN
+    // ===================================================
 
     if (user == null) {
       return Scaffold(
@@ -33,11 +223,18 @@ class NotificationScreen extends StatelessWidget {
       );
     }
 
+    // ===================================================
+    // HALAMAN NOTIFIKASI
+    // ===================================================
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Notifikasi'),
         actions: [
-          // Tombol aktivasi izin notifikasi.
+          // -----------------------------------------------
+          // AKTIVASI IZIN NOTIFIKASI
+          // -----------------------------------------------
+
           IconButton(
             tooltip: 'Aktifkan Notifikasi',
             icon: const Icon(
@@ -45,9 +242,9 @@ class NotificationScreen extends StatelessWidget {
             ),
             onPressed: () async {
               try {
-                // Meminta izin melalui interaksi pengguna.
                 final granted =
-                    await localNotificationService.requestPermission();
+                    await localNotificationService
+                        .requestPermission();
 
                 if (!context.mounted) return;
 
@@ -60,13 +257,12 @@ class NotificationScreen extends StatelessWidget {
                       ),
                     ),
                   );
-
                   return;
                 }
 
-                // Memeriksa deadline setelah izin diberikan.
                 final createdCount =
-                    await notificationService.checkAndCreateDueReminders(
+                    await notificationService
+                        .checkAndCreateDueReminders(
                   userId: user.uid,
                 );
 
@@ -75,13 +271,17 @@ class NotificationScreen extends StatelessWidget {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
                     content: Text(
-                      'Notifikasi aktif. '
-                      'Pemeriksaan selesai. '
+                      'Notifikasi berhasil diaktifkan. '
                       'Pengingat baru: $createdCount.',
                     ),
                   ),
                 );
-              } catch (error) {
+              } catch (error, stackTrace) {
+                debugPrint(
+                  'Gagal mengaktifkan notifikasi: $error',
+                );
+                debugPrint('$stackTrace');
+
                 if (!context.mounted) return;
 
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -89,13 +289,17 @@ class NotificationScreen extends StatelessWidget {
                     content: Text(
                       'Gagal mengaktifkan notifikasi: $error',
                     ),
+                    backgroundColor: colorScheme.error,
                   ),
                 );
               }
             },
           ),
 
-          // Jumlah notifikasi belum dibaca.
+          // -----------------------------------------------
+          // JUMLAH NOTIFIKASI BELUM DIBACA
+          // -----------------------------------------------
+
           StreamBuilder<int>(
             stream: notificationService.getUnreadCount(
               user.uid,
@@ -104,9 +308,7 @@ class NotificationScreen extends StatelessWidget {
               final unreadCount = snapshot.data ?? 0;
 
               return Padding(
-                padding: const EdgeInsets.only(
-                  right: 16,
-                ),
+                padding: const EdgeInsets.only(right: 16),
                 child: Center(
                   child: Text(
                     'Belum dibaca: $unreadCount',
@@ -122,7 +324,10 @@ class NotificationScreen extends StatelessWidget {
         ],
       ),
 
-      // Riwayat notifikasi.
+      // =================================================
+      // DAFTAR NOTIFIKASI
+      // =================================================
+
       body: StreamBuilder<
           QuerySnapshot<Map<String, dynamic>>>(
         stream: notificationService.getNotifications(
@@ -130,10 +335,40 @@ class NotificationScreen extends StatelessWidget {
         ),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(
-              child: Text(
-                'Gagal memuat notifikasi. '
-                'Periksa koneksi atau izin.',
+            debugPrint(
+              'Gagal mengambil notifikasi: ${snapshot.error}',
+            );
+
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 56,
+                      color: colorScheme.error,
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Gagal memuat notifikasi.',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Periksa koneksi internet dan '
+                      'Firestore Security Rules.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           }
@@ -145,8 +380,33 @@ class NotificationScreen extends StatelessWidget {
             );
           }
 
+          // -----------------------------------------------
+          // FILTER NOTIFIKASI
+          // -----------------------------------------------
+
           final notifications =
-              snapshot.data?.docs ?? [];
+              snapshot.data?.docs.where((document) {
+                    final data = document.data();
+
+                    return data['isObsolete'] != true &&
+                        data['isDeleted'] != true;
+                  }).toList() ??
+                  [];
+
+          // Notifikasi terbaru ditampilkan paling atas.
+          notifications.sort((a, b) {
+            final dateA =
+                _getNotificationDate(a.data());
+
+            final dateB =
+                _getNotificationDate(b.data());
+
+            return dateB.compareTo(dateA);
+          });
+
+          // -----------------------------------------------
+          // EMPTY STATE
+          // -----------------------------------------------
 
           if (notifications.isEmpty) {
             return Center(
@@ -160,9 +420,7 @@ class NotificationScreen extends StatelessWidget {
                       size: 64,
                       color: colorScheme.primary,
                     ),
-
                     const SizedBox(height: 16),
-
                     Text(
                       'Belum ada notifikasi',
                       style: TextStyle(
@@ -171,9 +429,7 @@ class NotificationScreen extends StatelessWidget {
                         color: colorScheme.onSurface,
                       ),
                     ),
-
                     const SizedBox(height: 8),
-
                     Text(
                       'Pengingat tugas dan deadline kamu '
                       'akan muncul di sini.',
@@ -182,19 +438,63 @@ class NotificationScreen extends StatelessWidget {
                         color: colorScheme.onSurfaceVariant,
                       ),
                     ),
+                    const SizedBox(height: 20),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        try {
+                          final createdCount =
+                              await notificationService
+                                  .checkAndCreateDueReminders(
+                            userId: user.uid,
+                          );
+
+                          if (!context.mounted) return;
+
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Pemeriksaan selesai. '
+                                'Pengingat baru: $createdCount.',
+                              ),
+                            ),
+                          );
+                        } catch (error) {
+                          if (!context.mounted) return;
+
+                          ScaffoldMessenger.of(context)
+                              .showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Gagal memeriksa deadline: $error',
+                              ),
+                            ),
+                          );
+                        }
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Periksa Deadline'),
+                    ),
                   ],
                 ),
               ),
             );
           }
 
+          // -----------------------------------------------
+          // LIST NOTIFIKASI
+          // -----------------------------------------------
+
           return ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: notifications.length,
             itemBuilder: (context, index) {
               final document = notifications[index];
-
               final data = document.data();
+
+              final title =
+                  data['title']?.toString() ??
+                  'Pengingat Tugas';
 
               final message =
                   data['message']?.toString() ??
@@ -202,80 +502,161 @@ class NotificationScreen extends StatelessWidget {
 
               final isRead = data['isRead'] == true;
 
-              final createdAt = data['createdAt'];
+              final notificationDate =
+                  _getNotificationDate(data);
 
-              String dateText = '';
+              final dateText =
+                  notificationDate.year == 1970
+                      ? ''
+                      : _formatDate(notificationDate);
 
-              if (createdAt is Timestamp) {
-                final date = createdAt.toDate().toLocal();
+              final taskTitle =
+                  data['taskTitle']?.toString();
 
-                dateText =
-                    '${date.day.toString().padLeft(2, '0')}/'
-                    '${date.month.toString().padLeft(2, '0')}/'
-                    '${date.year} '
-                    '${date.hour.toString().padLeft(2, '0')}:'
-                    '${date.minute.toString().padLeft(2, '0')}';
-              }
+              final reminderType =
+                  data['reminderType']?.toString();
 
               return Card(
-                margin: const EdgeInsets.only(
-                  bottom: 12,
-                ),
+                margin: const EdgeInsets.only(bottom: 12),
+                color: isRead
+                    ? colorScheme.surface
+                    : colorScheme.primaryContainer,
                 child: ListTile(
-                  leading: Icon(
-                    isRead
-                        ? Icons.notifications_none
-                        : Icons.notifications_active,
-                    color: isRead
-                        ? colorScheme.onSurfaceVariant
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+
+                  leading: CircleAvatar(
+                    backgroundColor: isRead
+                        ? colorScheme.surfaceContainerHighest
                         : colorScheme.primary,
+                    child: Icon(
+                      isRead
+                          ? Icons.notifications_none
+                          : Icons.notifications_active,
+                      color: isRead
+                          ? colorScheme.onSurfaceVariant
+                          : colorScheme.onPrimary,
+                    ),
                   ),
 
                   title: Text(
-                    message,
+                    title,
                     style: TextStyle(
                       fontWeight: isRead
                           ? FontWeight.normal
                           : FontWeight.bold,
+                      color: colorScheme.onSurface,
                     ),
                   ),
 
-                  subtitle: dateText.isEmpty
-                      ? null
-                      : Text(dateText),
-
-                  trailing: isRead
-                      ? const Icon(
-                          Icons.check,
-                          size: 20,
-                        )
-                      : const Icon(
-                          Icons.circle,
-                          size: 10,
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          message,
+                          style: TextStyle(
+                            color: colorScheme.onSurface,
+                          ),
                         ),
 
-                  onTap: isRead
-                      ? null
-                      : () async {
-                          try {
-                            await notificationService.markAsRead(
-                              userId: user.uid,
-                              notificationId: document.id,
-                            );
-                          } catch (error) {
-                            if (!context.mounted) return;
+                        if (taskTitle != null &&
+                            taskTitle.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Tugas: $taskTitle',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
 
-                            ScaffoldMessenger.of(context)
-                                .showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Gagal menandai notifikasi '
-                                  'sebagai dibaca.',
-                                ),
-                              ),
-                            );
-                          }
+                        if (reminderType != null &&
+                            reminderType.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Pengingat: $reminderType',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+
+                        if (dateText.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            dateText,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  // ---------------------------------------
+                  // STATUS DAN HAPUS
+                  // ---------------------------------------
+
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isRead
+                            ? Icons.check_circle
+                            : Icons.circle,
+                        size: isRead ? 20 : 12,
+                        color: isRead
+                            ? colorScheme.onSurfaceVariant
+                            : colorScheme.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        tooltip: 'Hapus notifikasi',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.delete_outline,
+                          color: colorScheme.error,
+                        ),
+                        onPressed: () {
+                          _confirmAndDeleteNotification(
+                            context: context,
+                            userId: user.uid,
+                            notificationId: document.id,
+                            notificationService:
+                                notificationService,
+                          );
                         },
+                      ),
+                    ],
+                  ),
+
+                  // ---------------------------------------
+                  // KLIK NOTIFIKASI MENUJU DETAIL TUGAS
+                  // ---------------------------------------
+
+                  onTap: () {
+                    _openTaskFromNotification(
+                      context: context,
+                      userId: user.uid,
+                      notificationId: document.id,
+                      taskId:
+                          data['taskId']?.toString() ?? '',
+                      isRead: isRead,
+                      notificationService:
+                          notificationService,
+                      taskService: taskService,
+                    );
+                  },
                 ),
               );
             },

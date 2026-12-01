@@ -61,11 +61,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return Scaffold(
       backgroundColor: cs.surface,
       appBar: AppBar(
-        title: const Text('Riwayat Tugas'),
-        backgroundColor: cs.surface,
-        foregroundColor: cs.onSurface,
-        elevation: 0,
-      ),
+  backgroundColor: Theme.of(context).colorScheme.surface,
+  elevation: 0,
+
+  foregroundColor: Theme.of(context).colorScheme.onSurface,
+
+  iconTheme: IconThemeData(
+    color: Theme.of(context).colorScheme.onSurface,
+  ),
+
+  title: Text(
+    'Riwayat',
+    style: TextStyle(
+      color: Theme.of(context).colorScheme.onSurface,
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+    ),
+  ),
+),
       body: StreamBuilder<List<TaskModel>>(
         stream: _taskService.getCompletedTasks(_userId!),
         builder: (context, snapshot) {

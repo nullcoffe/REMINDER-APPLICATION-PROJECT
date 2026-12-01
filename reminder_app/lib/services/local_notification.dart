@@ -1,4 +1,3 @@
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -15,11 +14,12 @@ class LocalNotificationService {
   WebFlutterLocalNotificationsPlugin? get _webPlugin {
     return _notifications
         .resolvePlatformSpecificImplementation<
-            WebFlutterLocalNotificationsPlugin>();
+          WebFlutterLocalNotificationsPlugin
+        >();
   }
 
   // =====================================================
-  // INISIALISASI
+  // INITIALIZE
   // =====================================================
 
   Future<void> initialize() async {
@@ -39,9 +39,7 @@ class LocalNotificationService {
       await future;
       _initialized = true;
 
-      debugPrint(
-        'LocalNotificationService berhasil diinisialisasi.',
-      );
+      debugPrint('LocalNotificationService initialized.');
     } finally {
       if (identical(_initializationFuture, future)) {
         _initializationFuture = null;
@@ -60,17 +58,13 @@ class LocalNotificationService {
       final webPlugin = _webPlugin;
 
       if (webPlugin == null) {
-        throw StateError(
-          'Web notification plugin tidak tersedia.',
-        );
+        throw StateError('Web notification plugin tidak tersedia.');
       }
 
       final initialized = await webPlugin.initialize();
 
       if (initialized != true) {
-        throw StateError(
-          'Gagal menginisialisasi notifikasi browser.',
-        );
+        throw StateError('Gagal menginisialisasi notifikasi browser.');
       }
 
       return;
@@ -78,90 +72,124 @@ class LocalNotificationService {
 
     tz_data.initializeTimeZones();
 
-    final timezoneInfo =
-        await FlutterTimezone.getLocalTimezone();
+    final timezoneInfo = await FlutterTimezone.getLocalTimezone();
 
-    tz.setLocalLocation(
-      tz.getLocation(timezoneInfo.identifier),
-    );
+    tz.setLocalLocation(tz.getLocation(timezoneInfo.identifier));
 
     const androidSettings = AndroidInitializationSettings(
       '@mipmap/ic_launcher',
     );
 
+    const iosSettings = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
+
     await _notifications.initialize(
       settings: const InitializationSettings(
         android: androidSettings,
+        iOS: iosSettings,
       ),
     );
   }
 
   // =====================================================
-  // MEMERIKSA STATUS IZIN
+  // CHECK PERMISSION
   // =====================================================
 
   Future<bool> isPermissionGranted() async {
-    await initialize();
+    try {
+      await initialize();
 
-    if (kIsWeb) {
-      return _webPlugin?.permissionStatus ==
-          WebNotificationPermission.granted;
+      if (kIsWeb) {
+        return _webPlugin?.permissionStatus ==
+            WebNotificationPermission.granted;
+      }
+
+      final androidPlugin = _notifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+
+      if (androidPlugin != null) {
+        return await androidPlugin.areNotificationsEnabled() ?? false;
+      }
+
+      final iosPlugin = _notifications
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
+
+      if (iosPlugin != null) {
+        final permissions = await iosPlugin.checkPermissions();
+
+        return permissions?.isEnabled ?? false;
+      }
+
+      return false;
+    } catch (error) {
+      debugPrint('Permission check error: $error');
+      return false;
     }
-
-    final androidPlugin = _notifications
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
-
-    if (androidPlugin == null) return false;
-
-    return await androidPlugin.areNotificationsEnabled() ??
-        false;
   }
 
   // =====================================================
-  // MEMINTA IZIN
+  // REQUEST PERMISSION
   // =====================================================
 
   Future<bool> requestPermission() async {
-    await initialize();
+    try {
+      await initialize();
 
-    if (kIsWeb) {
-      final webPlugin = _webPlugin;
+      if (kIsWeb) {
+        final webPlugin = _webPlugin;
 
-      if (webPlugin == null) return false;
+        if (webPlugin == null) return false;
 
-      if (webPlugin.permissionStatus ==
-          WebNotificationPermission.granted) {
-        return true;
+        if (webPlugin.permissionStatus == WebNotificationPermission.granted) {
+          return true;
+        }
+
+        final result = await webPlugin.requestNotificationsPermission();
+
+        return result == true ||
+            webPlugin.permissionStatus == WebNotificationPermission.granted;
       }
 
-      final result =
-          await webPlugin.requestNotificationsPermission();
+      final iosPlugin = _notifications
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
 
-      final granted =
-          result == true ||
-          webPlugin.permissionStatus ==
-              WebNotificationPermission.granted;
+      if (iosPlugin != null) {
+        return await iosPlugin.requestPermissions(
+              alert: true,
+              badge: true,
+              sound: true,
+            ) ??
+            false;
+      }
 
-      debugPrint(
-        'Izin notifikasi Chrome: $granted',
-      );
+      final androidPlugin = _notifications
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
 
-      return granted;
+      if (androidPlugin != null) {
+        return await androidPlugin.requestNotificationsPermission() ?? false;
+      }
+
+      return false;
+    } catch (error, stackTrace) {
+      debugPrint('Request permission error: $error');
+      debugPrint('$stackTrace');
+      return false;
     }
-
-    final androidPlugin = _notifications
-        .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>();
-
-    if (androidPlugin == null) return false;
-
-    return await androidPlugin.requestNotificationsPermission() ??
-        false;
   }
 
   // =====================================================
-  // ID NOTIFIKASI
+  // NOTIFICATION ID
   // =====================================================
 
   int _createNotificationId(String value) {
@@ -175,7 +203,7 @@ class LocalNotificationService {
   }
 
   // =====================================================
-  // MENAMPILKAN PENGINGAT
+  // SHOW IMMEDIATE NOTIFICATION
   // =====================================================
 
   Future<bool> showDeadlineReminder({
@@ -183,25 +211,20 @@ class LocalNotificationService {
     required String taskTitle,
     required int daysBefore,
   }) async {
-    await initialize();
-
-    const title = 'Pengingat Deadline';
-
-    final body = daysBefore == 0
-        ? 'Tugas "$taskTitle" sudah mencapai deadline.'
-        : 'Deadline tugas "$taskTitle" tersisa $daysBefore hari.';
-
     try {
+      await initialize();
+
+      const title = 'Pengingat Deadline';
+
+      final body = daysBefore == 0
+          ? 'Deadline tugas "$taskTitle" kurang dari 24 jam lagi.'
+          : 'Deadline tugas "$taskTitle" tersisa $daysBefore hari.';
+
       if (kIsWeb) {
         final webPlugin = _webPlugin;
 
         if (webPlugin == null ||
-            webPlugin.permissionStatus !=
-                WebNotificationPermission.granted) {
-          debugPrint(
-            'Izin notifikasi Chrome belum diberikan.',
-          );
-
+            webPlugin.permissionStatus != WebNotificationPermission.granted) {
           return false;
         }
 
@@ -214,11 +237,12 @@ class LocalNotificationService {
           ),
         );
 
-        debugPrint(
-          'Notifikasi Chrome berhasil dipanggil.',
-        );
-
         return true;
+      }
+
+      if (!await isPermissionGranted()) {
+        debugPrint('Izin notifikasi belum diberikan.');
+        return false;
       }
 
       await _notifications.show(
@@ -229,57 +253,54 @@ class LocalNotificationService {
           android: AndroidNotificationDetails(
             'deadline_reminders',
             'Pengingat Deadline',
-            channelDescription:
-                'Pengingat deadline tugas mahasiswa.',
+            channelDescription: 'Pengingat deadline tugas mahasiswa.',
             importance: Importance.max,
             priority: Priority.high,
+          ),
+          iOS: DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
           ),
         ),
       );
 
-      debugPrint(
-        'Notifikasi Android berhasil dipanggil.',
-      );
+      debugPrint('Notifikasi langsung berhasil ditampilkan.');
 
       return true;
     } catch (error, stackTrace) {
-      debugPrint(
-        'Gagal menampilkan notifikasi: $error',
-      );
-
+      debugPrint('Show notification error: $error');
       debugPrint('$stackTrace');
-
       return false;
     }
   }
 
   // =====================================================
-  // PENJADWALAN ANDROID
+  // SCHEDULE DEADLINE REMINDERS
+  // H-3, H-2, H-1, H-0
   // =====================================================
 
   Future<void> scheduleDeadlineReminders({
-    required int taskId,
+    required String taskId,
     required String taskTitle,
     required DateTime deadline,
   }) async {
     await initialize();
 
-    if (kIsWeb) {
-      debugPrint(
-        'Penjadwalan lokal masa depan tidak digunakan pada browser.',
-      );
-      return;
-    }
+    if (kIsWeb) return;
 
+    final localDeadline = deadline.toLocal();
     final now = tz.TZDateTime.now(tz.local);
 
-    const reminderDays = [3, 2, 1];
+    await cancelDeadlineReminders(taskId);
+
+    final reminderDays = [3, 2, 1];
 
     for (final daysBefore in reminderDays) {
       final reminderDate = DateTime(
-        deadline.year,
-        deadline.month,
-        deadline.day,
+        localDeadline.year,
+        localDeadline.month,
+        localDeadline.day,
       ).subtract(Duration(days: daysBefore));
 
       final scheduledDate = tz.TZDateTime(
@@ -292,42 +313,84 @@ class LocalNotificationService {
 
       if (!scheduledDate.isAfter(now)) continue;
 
-      await _notifications.zonedSchedule(
-        id: taskId * 10 + daysBefore,
+      await _scheduleNativeNotification(
+        notificationKey: '${taskId}_H$daysBefore',
         title: 'Pengingat Deadline',
-        body:
-            'Tugas "$taskTitle" jatuh tempo dalam $daysBefore hari.',
+        body: 'Tugas "$taskTitle" tersisa $daysBefore hari.',
         scheduledDate: scheduledDate,
-        notificationDetails: const NotificationDetails(
-          android: AndroidNotificationDetails(
-            'deadline_reminders',
-            'Pengingat Deadline',
-            channelDescription:
-                'Pengingat deadline tugas mahasiswa.',
-            importance: Importance.high,
-            priority: Priority.high,
-          ),
+      );
+
+      debugPrint('Pengingat H-$daysBefore: $scheduledDate');
+    }
+
+    // H-0: 24 jam sebelum deadline.
+    final finalReminderTime = localDeadline.subtract(const Duration(hours: 24));
+
+    final finalScheduledDate = tz.TZDateTime.from(finalReminderTime, tz.local);
+
+    if (finalScheduledDate.isAfter(now)) {
+      await _scheduleNativeNotification(
+        notificationKey: '${taskId}_H0',
+        title: 'Pengingat Deadline',
+        body: 'Deadline tugas "$taskTitle" kurang dari 24 jam lagi.',
+        scheduledDate: finalScheduledDate,
+      );
+
+      debugPrint('Pengingat H-0: $finalScheduledDate');
+    }
+  }
+
+  // =====================================================
+  // SCHEDULE NATIVE NOTIFICATION
+  // =====================================================
+
+  Future<void> _scheduleNativeNotification({
+    required String notificationKey,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduledDate,
+  }) async {
+    await _notifications.zonedSchedule(
+      id: _createNotificationId(notificationKey),
+      title: title,
+      body: body,
+      scheduledDate: scheduledDate,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'deadline_reminders',
+          'Pengingat Deadline',
+          channelDescription: 'Pengingat deadline tugas mahasiswa.',
+          importance: Importance.max,
+          priority: Priority.high,
         ),
-        androidScheduleMode:
-            AndroidScheduleMode.inexactAllowWhileIdle,
-      );
-    }
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      ),
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
   }
 
   // =====================================================
-  // MEMBATALKAN PENGINGAT
+  // CANCEL DEADLINE REMINDERS
   // =====================================================
 
-  Future<void> cancelDeadlineReminders(int taskId) async {
-    for (final daysBefore in [3, 2, 1]) {
+  Future<void> cancelDeadlineReminders(String taskId) async {
+    if (kIsWeb) return;
+
+    for (final daysBefore in [3, 2, 1, 0]) {
       await _notifications.cancel(
-        id: taskId * 10 + daysBefore,
+        id: _createNotificationId('${taskId}_H$daysBefore'),
       );
     }
+
+    debugPrint('Pengingat tugas dibatalkan: $taskId');
   }
 
   // =====================================================
-  // MEMBATALKAN SEMUA NOTIFIKASI
+  // CANCEL ALL NOTIFICATIONS
   // =====================================================
 
   Future<void> cancelAllNotifications() async {
@@ -337,5 +400,7 @@ class LocalNotificationService {
     }
 
     await _notifications.cancelAll();
+
+    debugPrint('Semua notifikasi berhasil dibatalkan.');
   }
 }

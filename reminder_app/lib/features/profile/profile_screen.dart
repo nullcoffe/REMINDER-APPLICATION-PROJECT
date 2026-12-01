@@ -1,8 +1,12 @@
+
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/routes/app_routes.dart';
+import '../../services/local_profile_image_service.dart';
 import 'widgets/settings_tile.dart';
 import 'widgets/logout_helper.dart';
 
@@ -10,12 +14,16 @@ class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
+  State<ProfileScreen> createState() =>
+      _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
   String _displayName = 'Nama Pengguna';
   String _email = 'email@example.com';
+
+  Uint8List? _avatarBytes;
+
   bool _isLoading = true;
 
   @override
@@ -24,17 +32,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _loadUserData();
   }
 
+  // =====================================================
+  // MEMUAT DATA PENGGUNA
+  // =====================================================
+
   Future<void> _loadUserData() async {
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
       return;
     }
-
-    setState(() {
-      _email = user.email ?? 'email@example.com';
-      _displayName = user.displayName ?? 'Nama Pengguna';
-    });
 
     try {
       final doc = await FirebaseFirestore.instance
@@ -42,19 +52,84 @@ class _ProfileScreenState extends State<ProfileScreen> {
           .doc(user.uid)
           .get();
 
-      if (doc.exists && doc.data()?['displayName'] != null) {
-        if (mounted) {
-          setState(() {
-            _displayName = doc.data()!['displayName'] as String;
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint('Gagal memuat data user: $e');
-    }
+      final data = doc.data() ?? {};
 
-    if (mounted) setState(() => _isLoading = false);
+      final localAvatar =
+          await LocalProfileImageService.loadAvatar(
+        user.uid,
+      );
+
+      final firestoreName =
+          data['displayName']?.toString().trim() ?? '';
+
+      final authName =
+          user.displayName?.trim() ?? '';
+
+      if (!mounted) return;
+
+      setState(() {
+        _displayName = firestoreName.isNotEmpty
+            ? firestoreName
+            : authName.isNotEmpty
+                ? authName
+                : 'Nama Pengguna';
+
+        _email = user.email ?? 'email@example.com';
+
+        _avatarBytes = localAvatar;
+      });
+    } catch (error) {
+      debugPrint('Gagal memuat data user: $error');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    }
   }
+
+  // =====================================================
+  // MEMBUKA HALAMAN EDIT PROFIL
+  // =====================================================
+
+  Future<void> _openEditProfile() async {
+    final result = await Navigator.pushNamed(
+      context,
+      AppRoutes.editProfile,
+    );
+
+    if (!mounted) return;
+
+    if (result == true) {
+      await _loadUserData();
+    }
+  }
+
+  // =====================================================
+  // FOTO PROFIL
+  // =====================================================
+
+  Widget _buildAvatar(ColorScheme cs) {
+    return CircleAvatar(
+      radius: 42,
+      backgroundColor: cs.primary.withValues(alpha: 0.12),
+
+      backgroundImage: _avatarBytes != null
+          ? MemoryImage(_avatarBytes!)
+          : null,
+
+      child: _avatarBytes == null
+          ? Icon(
+              Icons.person,
+              size: 46,
+              color: cs.primary,
+            )
+          : null,
+    );
+  }
+
+  // =====================================================
+  // BUILD
+  // =====================================================
 
   @override
   Widget build(BuildContext context) {
@@ -62,65 +137,101 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return Scaffold(
       backgroundColor: cs.surface,
+
       appBar: AppBar(
-        title: const Text('Profil'),
-        backgroundColor: cs.surface,
-        foregroundColor: cs.onSurface,
-        elevation: 0,
-      ),
+  backgroundColor: cs.surface,
+  elevation: 0,
+
+  foregroundColor: cs.onSurface,
+
+  iconTheme: IconThemeData(
+    color: cs.onSurface,
+  ),
+
+  title: Text(
+    'Profil',
+    style: TextStyle(
+      color: cs.onSurface,
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+    ),
+  ),
+),
+
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(),
+            )
           : ListView(
               padding: const EdgeInsets.all(16),
+
               children: [
+                // =========================================
+                // KARTU PROFIL
+                // =========================================
+
                 Container(
                   padding: const EdgeInsets.all(20),
+
                   decoration: BoxDecoration(
                     color: cs.surface,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: cs.outline),
+                    border: Border.all(
+                      color: cs.outline,
+                    ),
                   ),
+
                   child: Column(
                     children: [
-                      CircleAvatar(
-                        radius: 42,
-                        backgroundColor: cs.primary.withValues(alpha: 0.12),
-                        child: Icon(Icons.person, size: 46, color: cs.primary),
-                      ),
+                      _buildAvatar(cs),
+
                       const SizedBox(height: 12),
+
                       Text(
                         _displayName,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                           color: cs.onSurface,
                         ),
                       ),
+
                       const SizedBox(height: 4),
+
                       Text(
                         _email,
-                        style: TextStyle(color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
+                        ),
                       ),
+
                       const SizedBox(height: 16),
+
                       OutlinedButton.icon(
-                        onPressed: () async {
-                          final result = await Navigator.pushNamed(
-                            context,
-                            AppRoutes.editProfile,
-                          );
-                          if (result == true) _loadUserData();
-                        },
-                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: _openEditProfile,
+                        icon: const Icon(
+                          Icons.edit_outlined,
+                        ),
                         label: const Text('Edit Profil'),
+
                         style: OutlinedButton.styleFrom(
                           foregroundColor: cs.primary,
-                          side: BorderSide(color: cs.primary),
+                          side: BorderSide(
+                            color: cs.primary,
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
+
                 const SizedBox(height: 24),
+
+                // =========================================
+                // AKUN
+                // =========================================
+
                 Text(
                   'Akun',
                   style: TextStyle(
@@ -129,28 +240,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     color: cs.onSurface,
                   ),
                 ),
+
                 const SizedBox(height: 12),
+
                 SettingTile(
                   icon: Icons.person_outline,
                   title: 'Informasi Akun',
                   subtitle: 'Kelola nama dan email',
-                  onTap: () async {
-                    final result = await Navigator.pushNamed(
-                      context,
-                      AppRoutes.editProfile,
-                    );
-                    if (result == true) _loadUserData();
-                  },
+                  onTap: _openEditProfile,
                 ),
+
                 SettingTile(
                   icon: Icons.lock_outline,
                   title: 'Kata Sandi',
                   subtitle: 'Ubah kata sandi akun',
                   onTap: () {
-                    Navigator.pushNamed(context, AppRoutes.changePassword);
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.changePassword,
+                    );
                   },
                 ),
+
                 const SizedBox(height: 16),
+
+                // =========================================
+                // PREFERENSI
+                // =========================================
+
                 Text(
                   'Preferensi',
                   style: TextStyle(
@@ -159,7 +276,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     color: cs.onSurface,
                   ),
                 ),
+
                 const SizedBox(height: 12),
+
                 SettingTile(
                   icon: Icons.notifications_outlined,
                   title: 'Notifikasi',
@@ -171,6 +290,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     );
                   },
                 ),
+
                 SettingTile(
                   icon: Icons.palette_outlined,
                   title: 'Tema Aplikasi',
@@ -181,16 +301,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       AppRoutes.themeSettings,
                       arguments: {
                         'themeMode':
-                            Theme.of(context).brightness == Brightness.dark
-                            ? ThemeMode.dark
-                            : ThemeMode.light,
+                            Theme.of(context).brightness ==
+                                    Brightness.dark
+                                ? ThemeMode.dark
+                                : ThemeMode.light,
+
                         'onThemeChanged': (ThemeMode mode) {
-                          // Callback akan dihandle oleh parent
+                          // Callback ditangani oleh parent.
                         },
                       },
                     );
                   },
                 ),
+
                 SettingTile(
                   icon: Icons.info_outline,
                   title: 'Tentang TaskZilla',
@@ -205,23 +328,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     );
                   },
                 ),
+
                 const SizedBox(height: 24),
+
+                // =========================================
+                // LOGOUT
+                // =========================================
+
                 OutlinedButton.icon(
                   onPressed: () {
                     showDialog<void>(
                       context: context,
+
                       builder: (dialogContext) {
                         return AlertDialog(
                           backgroundColor: cs.surface,
+
                           title: const Text('Keluar Akun'),
+
                           content: const Text(
                             'Apakah kamu yakin ingin keluar dari akun?',
                           ),
+
                           actions: [
                             TextButton(
-                              onPressed: () => Navigator.pop(dialogContext),
+                              onPressed: () {
+                                Navigator.pop(dialogContext);
+                              },
                               child: const Text('Batal'),
                             ),
+
                             FilledButton(
                               onPressed: () {
                                 Navigator.pop(dialogContext);
@@ -234,14 +370,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       },
                     );
                   },
+
                   icon: const Icon(Icons.logout),
                   label: const Text('Keluar Akun'),
+
                   style: OutlinedButton.styleFrom(
                     foregroundColor: cs.error,
-                    side: BorderSide(color: cs.error),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    side: BorderSide(
+                      color: cs.error,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 14,
+                    ),
                   ),
                 ),
+
                 const SizedBox(height: 24),
               ],
             ),

@@ -60,6 +60,52 @@ class TaskService {
   }
 
   // =====================================================
+  // AMBIL TASK BERDASARKAN ID
+  // DIGUNAKAN OLEH NOTIFIKASI
+  // =====================================================
+
+  Future<TaskModel> getTaskById(
+    String taskId,
+  ) async {
+    final user = _requireUser();
+
+    if (taskId.trim().isEmpty) {
+      throw ArgumentError(
+        'ID tugas tidak boleh kosong.',
+      );
+    }
+
+    // Validasi kepemilikan dan keberadaan tugas.
+    final snapshot = await _getOwnedTask(
+      taskId,
+      user,
+    );
+
+    final data = snapshot.data();
+
+    if (data == null) {
+      throw Exception(
+        'Data tugas tidak ditemukan.',
+      );
+    }
+
+    final task = TaskModel.fromMap(
+      data,
+      snapshot.id,
+    );
+
+    // Tugas yang masuk sampah tidak boleh dibuka
+    // melalui notifikasi aktif.
+    if (task.isDeleted) {
+      throw Exception(
+        'Tugas sudah dipindahkan ke sampah.',
+      );
+    }
+
+    return task;
+  }
+
+  // =====================================================
   // PEMERIKSAAN NOTIFIKASI
   // =====================================================
 
@@ -121,14 +167,12 @@ class TaskService {
     debugPrint('TASK DATA: $taskData');
     debugPrint('=================================');
 
-    // Simpan task tanpa membaca dokumen terlebih dahulu.
     await taskRef.set(taskData);
 
     debugPrint(
       'TASK BERHASIL DISIMPAN: ${task.id}',
     );
 
-    // Periksa pengingat deadline setelah penyimpanan.
     await _refreshDeadlineReminders(user.uid);
   }
 
@@ -136,7 +180,9 @@ class TaskService {
   // AMBIL TASK AKTIF
   // =====================================================
 
-  Stream<List<TaskModel>> getTasks(String userId) {
+  Stream<List<TaskModel>> getTasks(
+    String userId,
+  ) {
     final user = _requireUser();
 
     if (user.uid != userId) {
@@ -236,36 +282,18 @@ class TaskService {
         .collection('tasks')
         .doc(task.id);
 
-    // Pastikan task tersedia dan dimiliki pengguna.
     await _getOwnedTask(task.id, user);
 
-    final taskData = task.toMap();
-
-    taskData.remove('createdAt');
-    taskData.remove('id');
-
-    taskData['userId'] = user.uid;
-
-    taskData['updatedAt'] =
-        FieldValue.serverTimestamp();
-
-    const allowedFields = {
-      'title',
-      'deadline',
-      'priorityScore',
-      'categoryId',
-      'description',
-      'difficultyLevel',
-      'status',
-      'userId',
-      'updatedAt',
-      'isDeleted',
-      'deletedAt',
+    final taskData = <String, dynamic>{
+      'title': task.title,
+      'deadline': task.deadline,
+      'priorityScore': task.priorityScore,
+      'categoryId': task.categoryId,
+      'description': task.description,
+      'difficultyLevel': task.difficultyLevel,
+      'status': task.status,
+      'updatedAt': FieldValue.serverTimestamp(),
     };
-
-    taskData.removeWhere(
-      (key, value) => !allowedFields.contains(key),
-    );
 
     await taskRef.update(taskData);
 
@@ -277,20 +305,49 @@ class TaskService {
   }
 
   // =====================================================
-  // SOFT DELETE
+  // UPDATE STATUS TASK SAJA
   // =====================================================
 
-  Future<void> deleteTask(String taskId) async {
+  Future<void> updateTaskStatus(
+    String taskId,
+    String newStatus,
+  ) async {
     final user = _requireUser();
 
     final taskRef = _firestore
         .collection('tasks')
         .doc(taskId);
 
-    // Validasi kepemilikan task.
     await _getOwnedTask(taskId, user);
 
-    // Task dipindahkan ke sampah, bukan dihapus permanen.
+    await taskRef.update({
+      'status': newStatus,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+
+    debugPrint(
+      'STATUS TASK BERHASIL DIPERBARUI: '
+      '$taskId -> $newStatus',
+    );
+
+    await _refreshDeadlineReminders(user.uid);
+  }
+
+  // =====================================================
+  // SOFT DELETE
+  // =====================================================
+
+  Future<void> deleteTask(
+    String taskId,
+  ) async {
+    final user = _requireUser();
+
+    final taskRef = _firestore
+        .collection('tasks')
+        .doc(taskId);
+
+    await _getOwnedTask(taskId, user);
+
     await taskRef.update({
       'isDeleted': true,
       'deletedAt': FieldValue.serverTimestamp(),
@@ -317,10 +374,9 @@ class TaskService {
         .collection('tasks')
         .doc(taskId);
 
-    // Pastikan pengguna memiliki task.
     await _getOwnedTask(taskId, user);
 
-    // Ambil checklist yang terhubung dengan task.
+    // Ambil checklist yang terhubung dengan tugas.
     final checklistSnapshot = await _firestore
         .collection('checklist')
         .where('taskId', isEqualTo: taskId)
@@ -331,7 +387,7 @@ class TaskService {
       await document.reference.delete();
     }
 
-    // Hapus task induk setelah checklist.
+    // Hapus dokumen tugas.
     await taskRef.delete();
 
     debugPrint(
@@ -345,17 +401,17 @@ class TaskService {
   // RESTORE TASK
   // =====================================================
 
-  Future<void> restoreTask(String taskId) async {
+  Future<void> restoreTask(
+    String taskId,
+  ) async {
     final user = _requireUser();
 
     final taskRef = _firestore
         .collection('tasks')
         .doc(taskId);
 
-    // Validasi kepemilikan task.
     await _getOwnedTask(taskId, user);
 
-    // Kembalikan task ke daftar aktif.
     await taskRef.update({
       'isDeleted': false,
       'deletedAt': null,

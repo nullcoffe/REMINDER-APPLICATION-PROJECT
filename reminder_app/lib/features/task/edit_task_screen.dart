@@ -83,32 +83,34 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
   }
 
   Future<void> _pickDeadline() async {
-    final DateTime? pickedDate = await showDatePicker(
-      context: context,
-      initialDate: _deadline,
-      firstDate: DateTime.now(),
-      lastDate: DateTime(2035),
+  final DateTime? pickedDate = await showDatePicker(
+    context: context,
+    initialDate: _deadline,
+    firstDate: DateTime.now(),
+    lastDate: DateTime(2035),
+  );
+
+  // Pastikan halaman masih aktif.
+  if (!mounted || pickedDate == null) return;
+
+  final TimeOfDay? pickedTime = await showTimePicker(
+    context: context,
+    initialTime: TimeOfDay.fromDateTime(_deadline),
+  );
+
+  // Pastikan halaman masih aktif setelah memilih waktu.
+  if (!mounted || pickedTime == null) return;
+
+  setState(() {
+    _deadline = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime.hour,
+      pickedTime.minute,
     );
-
-    if (pickedDate != null) {
-      final TimeOfDay? pickedTime = await showTimePicker(
-        context: context,
-        initialTime: TimeOfDay.fromDateTime(_deadline),
-      );
-
-      if (pickedTime != null) {
-        setState(() {
-          _deadline = DateTime(
-            pickedDate.year,
-            pickedDate.month,
-            pickedDate.day,
-            pickedTime.hour,
-            pickedTime.minute,
-          );
-        });
-      }
-    }
-  }
+  });
+}
 
   Future<void> _addSubTaskDirect(String title) async {
     try {
@@ -375,48 +377,86 @@ class _EditTaskScreenState extends State<EditTaskScreen> {
     );
   }
 
-  Future<void> _showAddSubTaskDialog(ColorScheme colorScheme) async {
-    final controller = TextEditingController();
-    await showDialog(
+  Future<void> _showAddSubTaskDialog(
+  ColorScheme colorScheme,
+) async {
+  final controller = TextEditingController();
+
+  try {
+    await showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         backgroundColor: colorScheme.surface,
-        title: Text('Tambah Sub-tugas', style: TextStyle(color: colorScheme.onSurface)),
+        title: Text(
+          'Tambah Sub-tugas',
+          style: TextStyle(
+            color: colorScheme.onSurface,
+          ),
+        ),
         content: TextField(
           controller: controller,
-          style: TextStyle(color: colorScheme.onSurface),
+          style: TextStyle(
+            color: colorScheme.onSurface,
+          ),
           decoration: InputDecoration(
             hintText: 'Judul sub-tugas...',
-            hintStyle: TextStyle(color: colorScheme.onSurfaceVariant),
+            hintStyle: TextStyle(
+              color: colorScheme.onSurfaceVariant,
+            ),
             filled: true,
             fillColor: colorScheme.surface,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide.none),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(8),
+              borderSide: BorderSide.none,
+            ),
           ),
           autofocus: true,
-          onSubmitted: (val) async {
-            if (val.trim().isNotEmpty) {
-              await _addSubTaskDirect(val.trim());
-              if (mounted) Navigator.pop(context);
-            }
+          onSubmitted: (value) async {
+            final title = value.trim();
+
+            if (title.isEmpty) return;
+
+            await _addSubTaskDirect(title);
+
+            if (!dialogContext.mounted) return;
+
+            Navigator.of(dialogContext).pop();
           },
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('Batal', style: TextStyle(color: colorScheme.onSurfaceVariant)),
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+            },
+            child: Text(
+              'Batal',
+              style: TextStyle(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
           FilledButton(
             onPressed: () async {
-              if (controller.text.trim().isNotEmpty) {
-                await _addSubTaskDirect(controller.text.trim());
-                if (mounted) Navigator.pop(context);
-              }
+              final title = controller.text.trim();
+
+              if (title.isEmpty) return;
+
+              await _addSubTaskDirect(title);
+
+              if (!dialogContext.mounted) return;
+
+              Navigator.of(dialogContext).pop();
             },
-            style: FilledButton.styleFrom(backgroundColor: colorScheme.primary),
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.primary,
+            ),
             child: const Text('Tambah'),
           ),
         ],
       ),
     );
+  } finally {
+    controller.dispose();
   }
+}
 }
