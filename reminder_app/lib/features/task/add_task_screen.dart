@@ -18,42 +18,102 @@ class AddTaskScreen extends StatefulWidget {
   State<AddTaskScreen> createState() => _AddTaskScreenState();
 }
 
-class _AddTaskScreenState extends State<AddTaskScreen> {
+class _AddTaskScreenState extends State<AddTaskScreen>
+    with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
+
   final TextEditingController _titleController = TextEditingController();
   final TextEditingController _descriptionController = TextEditingController();
   final TextEditingController _subTaskController = TextEditingController();
+
+  final FocusNode _titleFocusNode = FocusNode();
+  final FocusNode _descriptionFocusNode = FocusNode();
+  final FocusNode _subTaskFocusNode = FocusNode();
+
+  FocusNode? _focusToRestore;
+
   final TaskService _taskService = TaskService();
   final ChecklistService _checklistService = ChecklistService();
 
   DateTime? _selectedDate;
   bool _isSaving = false;
+
   late String _selectedCategory = AppStrings.categories.first;
   late String _selectedDifficulty = AppStrings.difficulties[1];
 
   final List<String> _subTasks = [];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      _focusToRestore = null;
+
+      for (final node in [
+        _titleFocusNode,
+        _descriptionFocusNode,
+        _subTaskFocusNode,
+      ]) {
+        if (node.hasFocus) {
+          _focusToRestore = node;
+          break;
+        }
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      final node = _focusToRestore;
+
+      if (node == null) return;
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !node.canRequestFocus) return;
+
+        node.requestFocus();
+      });
+
+      _focusToRestore = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+
+    _titleFocusNode.dispose();
+    _descriptionFocusNode.dispose();
+    _subTaskFocusNode.dispose();
+
     _titleController.dispose();
     _descriptionController.dispose();
     _subTaskController.dispose();
+
     super.dispose();
   }
 
   String _formatDate(DateTime date) {
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
+
     return '$day/$month/${date.year}';
   }
 
   Future<void> _pickDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate ?? DateTime.now(),
       firstDate: DateTime.now(),
       lastDate: DateTime(2030),
     );
+
+    if (!mounted) return;
+
     if (picked != null && picked != _selectedDate) {
       setState(() => _selectedDate = picked);
     }
@@ -61,12 +121,19 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
   void _addSubTask() {
     final title = _subTaskController.text.trim();
-    if (title.isNotEmpty) {
-      setState(() {
-        _subTasks.add(title);
-        _subTaskController.clear();
-      });
-    }
+
+    if (title.isEmpty) return;
+
+    setState(() {
+      _subTasks.add(title);
+      _subTaskController.clear();
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _subTaskFocusNode.requestFocus();
+      }
+    });
   }
 
   void _removeSubTask(int index) {
@@ -75,9 +142,11 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
   Future<void> _saveTask() async {
     if (_isSaving) return;
+
     if (!_formKey.currentState!.validate()) return;
 
     final selectedDate = _selectedDate;
+
     if (selectedDate == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -88,12 +157,15 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
     }
 
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Silakan login terlebih dahulu.')),
       );
       return;
     }
+
+    FocusManager.instance.primaryFocus?.unfocus();
 
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
@@ -102,6 +174,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
 
     try {
       final now = Timestamp.now();
+
       final taskId = FirebaseFirestore.instance.collection('tasks').doc().id;
 
       final task = TaskModel(
@@ -129,21 +202,27 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
           createdAt: now,
           updatedAt: now,
         );
+
         await _checklistService.createChecklist(subTask);
       }
 
       if (!mounted) return;
+
       messenger.showSnackBar(
         const SnackBar(content: Text('Tugas berhasil ditambahkan!')),
       );
+
       navigator.pop();
     } catch (e) {
       if (!mounted) return;
+
       messenger.showSnackBar(
         SnackBar(content: Text('Gagal menyimpan tugas: $e')),
       );
     } finally {
-      if (mounted) setState(() => _isSaving = false);
+      if (mounted) {
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -175,6 +254,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
             children: [
               TextFormField(
                 controller: _titleController,
+                focusNode: _titleFocusNode,
                 style: TextStyle(color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   labelText: 'Judul Tugas',
@@ -211,8 +291,10 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                 },
               ),
               const SizedBox(height: AppSizes.spaceM),
+
               TextFormField(
                 controller: _descriptionController,
+                focusNode: _descriptionFocusNode,
                 maxLines: 3,
                 style: TextStyle(color: colorScheme.onSurface),
                 decoration: InputDecoration(
@@ -244,6 +326,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                 ),
               ),
               const SizedBox(height: AppSizes.spaceM),
+
               DropdownButtonFormField<String>(
                 initialValue: _selectedCategory,
                 decoration: InputDecoration(
@@ -277,14 +360,17 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   Icons.arrow_drop_down,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                items: AppStrings.categories.map((String cat) {
+                items: AppStrings.categories.map((cat) {
                   return DropdownMenuItem(value: cat, child: Text(cat));
                 }).toList(),
                 onChanged: (val) {
-                  if (val != null) setState(() => _selectedCategory = val);
+                  if (val != null) {
+                    setState(() => _selectedCategory = val);
+                  }
                 },
               ),
               const SizedBox(height: AppSizes.spaceM),
+
               DropdownButtonFormField<String>(
                 initialValue: _selectedDifficulty,
                 decoration: InputDecoration(
@@ -318,14 +404,17 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   Icons.arrow_drop_down,
                   color: colorScheme.onSurfaceVariant,
                 ),
-                items: AppStrings.difficulties.map((String level) {
+                items: AppStrings.difficulties.map((level) {
                   return DropdownMenuItem(value: level, child: Text(level));
                 }).toList(),
                 onChanged: (val) {
-                  if (val != null) setState(() => _selectedDifficulty = val);
+                  if (val != null) {
+                    setState(() => _selectedDifficulty = val);
+                  }
                 },
               ),
               const SizedBox(height: AppSizes.spaceM),
+
               InkWell(
                 onTap: _pickDate,
                 borderRadius: BorderRadius.circular(AppSizes.radiusDefault),
@@ -363,6 +452,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   ),
                 ),
               ),
+
               if (_selectedDate != null) ...[
                 const SizedBox(height: AppSizes.spaceS),
                 Row(
@@ -383,7 +473,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   ],
                 ),
               ],
+
               const SizedBox(height: AppSizes.spaceM),
+
               Text(
                 'Sub-tugas (Checklist)',
                 style: TextStyle(
@@ -393,6 +485,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                 ),
               ),
               const SizedBox(height: AppSizes.spaceS),
+
               Container(
                 decoration: BoxDecoration(
                   color: colorScheme.surface,
@@ -404,6 +497,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                     ..._subTasks.asMap().entries.map((entry) {
                       final index = entry.key;
                       final title = entry.value;
+
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -423,6 +517,7 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                         ),
                       );
                     }),
+
                     if (_subTasks.isEmpty)
                       const Padding(
                         padding: EdgeInsets.all(20),
@@ -431,15 +526,19 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                           style: TextStyle(fontSize: 12),
                         ),
                       ),
+
                     Divider(color: colorScheme.outline, height: 1),
+
                     Padding(
-                      padding: const EdgeInsets.all(8.0),
+                      padding: const EdgeInsets.all(8),
                       child: Row(
                         children: [
                           Expanded(
                             child: TextField(
                               controller: _subTaskController,
+                              focusNode: _subTaskFocusNode,
                               style: TextStyle(color: colorScheme.onSurface),
+                              textInputAction: TextInputAction.done,
                               decoration: InputDecoration(
                                 hintText: 'Judul sub-tugas...',
                                 hintStyle: TextStyle(
@@ -466,7 +565,9 @@ class _AddTaskScreenState extends State<AddTaskScreen> {
                   ],
                 ),
               ),
+
               const SizedBox(height: AppSizes.spaceL),
+
               if (_isSaving)
                 const Center(child: CircularProgressIndicator())
               else

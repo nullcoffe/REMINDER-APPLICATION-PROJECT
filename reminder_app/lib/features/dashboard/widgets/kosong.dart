@@ -80,7 +80,7 @@ class EmptyStateWidget extends StatelessWidget {
                 Navigator.pushNamed(context, AppRoutes.addTask);
               },
               icon: const Icon(Icons.add_circle_outline),
-              label: const Text('+ Tambah Tugas Baru'),
+              label: const Text('Tambah Tugas Baru'),
               style: ElevatedButton.styleFrom(
                 backgroundColor: colorScheme.primary,
                 foregroundColor: colorScheme.onPrimary,
