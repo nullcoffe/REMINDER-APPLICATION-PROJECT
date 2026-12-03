@@ -28,7 +28,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _isLoading = false;
 
   @override
+  void initState() {
+    super.initState();
+    _passwordController.addListener(_onPasswordChanged);
+  }
+
+  void _onPasswordChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
   void dispose() {
+    _passwordController.removeListener(_onPasswordChanged);
     _nameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -87,6 +100,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final password = _passwordController.text;
+    final isMinLengthValid = password.length >= 8;
+    final hasLetterAndNumber =
+        RegExp(r'[A-Za-z]').hasMatch(password) &&
+        RegExp(r'[0-9]').hasMatch(password);
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -246,16 +264,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           if (value.length < 8) {
                             return 'Minimal 8 karakter';
                           }
+                          if (!RegExp(r'[A-Za-z]').hasMatch(value) ||
+                              !RegExp(r'[0-9]').hasMatch(value)) {
+                            return 'Harus kombinasi huruf & angka';
+                          }
                           return null;
                         },
                       ),
                       const SizedBox(height: AppSizes.spaceS),
                       _buildPasswordRule(
                         AppStrings.registerPasswordRule1,
+                        isMinLengthValid,
                         colorScheme,
                       ),
                       _buildPasswordRule(
                         AppStrings.registerPasswordRule2,
+                        hasLetterAndNumber,
                         colorScheme,
                       ),
                       const SizedBox(height: AppSizes.spaceM),
@@ -334,18 +358,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  Widget _buildPasswordRule(String text, ColorScheme colorScheme) {
+  Widget _buildPasswordRule(
+    String text,
+    bool isValid,
+    ColorScheme colorScheme,
+  ) {
+    final activeColor = colorScheme.primary;
+    final inactiveColor = colorScheme.onSurfaceVariant;
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Icon(Icons.check_circle, color: colorScheme.primary, size: 14),
+          Icon(
+            isValid ? Icons.check_circle : Icons.radio_button_unchecked,
+            color: isValid ? activeColor : inactiveColor,
+            size: 14,
+          ),
           const SizedBox(width: 6),
           Text(
             text,
             style: TextStyle(
-              color: colorScheme.onSurfaceVariant,
+              color: isValid ? activeColor : inactiveColor,
               fontSize: AppSizes.fontSizeXS,
+              fontWeight: isValid ? FontWeight.w600 : FontWeight.normal,
             ),
           ),
         ],
